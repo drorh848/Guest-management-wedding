@@ -161,6 +161,39 @@
   .stat-num { font-size: 26px; color: var(--gold-light); font-weight: 700; line-height: 1; }
   .stat-label { font-size: 10px; color: rgba(253,246,255,0.4); letter-spacing: 1px; margin-top: 4px; }
 
+  /* SEARCH */
+  .search-wrap { position: relative; margin-bottom: 14px; }
+  .search-input {
+    width: 100%; padding: 13px 42px 13px 42px;
+    background: rgba(106,13,173,0.1);
+    border: 1px solid rgba(201,150,58,0.3);
+    border-radius: 24px; color: var(--cream);
+    font-family: 'Noto Serif Hebrew', serif;
+    font-size: 15px; outline: none; transition: border-color 0.2s;
+  }
+  .search-input:focus { border-color: var(--gold); background: rgba(106,13,173,0.2); }
+  .search-input::placeholder { color: rgba(253,246,255,0.25); }
+  .search-icon {
+    position: absolute; right: 15px; top: 50%; transform: translateY(-50%);
+    font-size: 15px; opacity: 0.5; pointer-events: none;
+  }
+  .search-clear {
+    position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+    background: rgba(201,150,58,0.15); border: none; border-radius: 50%;
+    width: 24px; height: 24px; color: var(--gold-light);
+    font-size: 13px; cursor: pointer; display: none; line-height: 1;
+  }
+  .search-clear.visible { display: block; }
+  .search-count { font-size: 11px; color: rgba(253,246,255,0.35); margin: -6px 4px 10px; letter-spacing: 1px; }
+
+  /* DUPLICATE HINT */
+  .dup-hint {
+    display: none; margin-top: 8px; padding: 8px 12px;
+    background: rgba(230,126,34,0.1); border: 1px solid rgba(230,126,34,0.35);
+    border-radius: 3px; font-size: 12px; color: #f0b27a; line-height: 1.6;
+  }
+  .dup-hint.visible { display: block; }
+
   /* GUEST LIST */
   .section-title { font-size: 11px; letter-spacing: 3px; color: var(--gold); margin-bottom: 10px; opacity: 0.8; }
   .guests-list {
@@ -317,6 +350,7 @@
         <div class="form-group" style="margin:0">
           <label class="form-label">שם מלא</label>
           <input class="form-input" id="newName" type="text" placeholder="שם המוזמן"
+            oninput="checkDuplicateName()"
             onkeydown="if(event.key==='Enter') document.getElementById('newPhone').focus()" />
         </div>
         <div class="form-group" style="margin:0">
@@ -335,10 +369,20 @@
           <button class="cat-btn" onclick="selectCat('אחר', this)">✨ אחר</button>
         </div>
       </div>
+      <div class="dup-hint" id="dupHint"></div>
       <button class="btn btn-gold" onclick="addGuest()">הוסף ושמור ←</button>
     </div>
 
     <div class="section-title">רשימת מוזמנים</div>
+
+    <div class="search-wrap">
+      <span class="search-icon">🔍</span>
+      <input class="search-input" id="searchInput" type="text"
+        placeholder="חיפוש לפי שם או טלפון..."
+        oninput="onSearch()" />
+      <button class="search-clear" id="searchClear" onclick="clearSearch()">✕</button>
+    </div>
+    <div class="search-count" id="searchCount" style="display:none;"></div>
     <div class="guests-list" id="guestsList">
       <div class="empty-state">עדיין אין מוזמנים — התחל להוסיף!</div>
     </div>
@@ -526,6 +570,68 @@
     return n;
   }
 
+  // ===== SEARCH =====
+  let searchTerm = '';
+
+  function guestMatches(g, term) {
+    if (!term) return true;
+    const name = (g.name || '').trim();
+    const digits = term.replace(/[-\s().+]/g, '');
+    // חיפוש לפי טלפון — אם הוקלדו ספרות בלבד
+    if (/^\d+$/.test(digits)) {
+      return normalizePhone(g.phone || '').includes(digits);
+    }
+    // חיפוש לפי שם — תחילת שם, תחילת מילה בשם, או בכל מקום בשם
+    return name.includes(term);
+  }
+
+  function onSearch() {
+    searchTerm = document.getElementById('searchInput').value.trim();
+    document.getElementById('searchClear').classList.toggle('visible', searchTerm.length > 0);
+    renderGuests();
+  }
+  window.onSearch = onSearch;
+
+  function clearSearch() {
+    document.getElementById('searchInput').value = '';
+    searchTerm = '';
+    document.getElementById('searchClear').classList.remove('visible');
+    renderGuests();
+  }
+  window.clearSearch = clearSearch;
+
+  // ===== DUPLICATE NAME CHECK (בזמן הקלדה בהוספה) =====
+  const keyToName = {
+    amri: 'אמרי', lital: 'ליטל', dror: 'דרור',
+    bracha: 'ברכה', shoshana: 'שושי', shai: 'שי'
+  };
+
+  function checkDuplicateName() {
+    const hint = document.getElementById('dupHint');
+    const typed = document.getElementById('newName').value.trim();
+    if (typed.length < 2) { hint.classList.remove('visible'); return; }
+
+    const matches = [];
+    for (const [userKey, userGuests] of Object.entries(allGuestsGlobal)) {
+      if (!userGuests) continue;
+      for (const g of Object.values(userGuests)) {
+        if (g && g.name && g.name.includes(typed)) {
+          matches.push(`${g.name} (אצל ${keyToName[userKey] || userKey})`);
+          if (matches.length >= 3) break;
+        }
+      }
+      if (matches.length >= 3) break;
+    }
+
+    if (matches.length > 0) {
+      hint.innerHTML = '⚠️ ייתכן שכבר קיים:<br>' + matches.join('<br>');
+      hint.classList.add('visible');
+    } else {
+      hint.classList.remove('visible');
+    }
+  }
+  window.checkDuplicateName = checkDuplicateName;
+
   // ===== ADD GUEST =====
   async function addGuest() {
     const name  = document.getElementById('newName').value.trim();
@@ -556,6 +662,7 @@
 
     document.getElementById('newName').value  = '';
     document.getElementById('newPhone').value = '';
+    document.getElementById('dupHint').classList.remove('visible');
     selectedCat = null;
     document.querySelectorAll('#addCard .cat-btn').forEach(b => b.classList.remove('selected'));
     document.getElementById('newName').focus();
@@ -574,12 +681,32 @@
 
   // ===== RENDER =====
   function renderGuests() {
-    const list    = document.getElementById('guestsList');
-    const entries = Object.entries(guests);
+    const list      = document.getElementById('guestsList');
+    const countEl   = document.getElementById('searchCount');
+    let entries     = Object.entries(guests);
+
     if (entries.length === 0) {
       list.innerHTML = '<div class="empty-state">עדיין אין מוזמנים — התחל להוסיף!</div>';
+      countEl.style.display = 'none';
       return;
     }
+
+    const totalBefore = entries.length;
+    if (searchTerm) {
+      entries = entries.filter(([id, g]) => guestMatches(g, searchTerm));
+      countEl.style.display = 'block';
+      countEl.textContent = entries.length === 0
+        ? 'לא נמצאו תוצאות'
+        : `נמצאו ${entries.length} מתוך ${totalBefore}`;
+    } else {
+      countEl.style.display = 'none';
+    }
+
+    if (entries.length === 0) {
+      list.innerHTML = '<div class="empty-state">🔍 לא נמצא מוזמן מתאים</div>';
+      return;
+    }
+
     entries.sort((a, b) => (b[1].timestamp || 0) - (a[1].timestamp || 0));
     list.innerHTML = entries.map(([id, g]) => `
       <div class="guest-item">
