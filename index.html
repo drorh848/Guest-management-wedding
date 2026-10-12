@@ -272,6 +272,25 @@
     color: var(--gold-light); font-weight: 600;
   }
 
+  /* ===== הדפסת רשימת שמות ===== */
+  .print-card {
+    background: rgba(201,150,58,0.06); border: 1px solid rgba(201,150,58,0.25);
+    border-radius: 6px; padding: 16px; margin-bottom: 12px; text-align: center;
+  }
+  .print-title { font-size: 14px; color: var(--gold-light); margin-bottom: 6px; }
+  .print-sub { font-size: 12px; color: rgba(253,246,255,0.4); line-height: 1.6; }
+  .side-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; margin: 12px 0 10px; }
+  .side-count { font-size: 11px; opacity: 0.6; font-weight: 400; }
+  .side-tools { display: flex; gap: 8px; justify-content: center; margin-bottom: 10px; }
+  .mini-btn {
+    background: transparent; border: 1px solid rgba(201,150,58,0.3);
+    color: var(--gold); font-size: 12px; padding: 5px 14px;
+    border-radius: 14px; cursor: pointer;
+    font-family: 'Noto Serif Hebrew', serif; transition: all 0.2s;
+  }
+  .mini-btn:hover { background: rgba(201,150,58,0.1); }
+  .print-summary { font-size: 12px; color: rgba(253,246,255,0.55); margin-bottom: 12px; }
+
   /* TOAST */
   .toast {
     position: fixed; bottom: 24px; left: 50%;
@@ -396,6 +415,19 @@
 
     <div class="gold-line"></div>
 
+    <!-- הדפסת רשימת שמות לפי צדדים — פתוח לכולם -->
+    <div class="print-card" id="printCard">
+      <div class="print-title">🖨️ הדפסת רשימת שמות</div>
+      <div class="print-sub">בחר של מי המוזמנים — אפשר כמה צדדים יחד</div>
+      <div class="side-grid" id="sideGrid"></div>
+      <div class="side-tools">
+        <button class="mini-btn" onclick="selectAllSides()">בחר הכל</button>
+        <button class="mini-btn" onclick="clearSides()">נקה</button>
+      </div>
+      <div class="print-summary" id="printSummary">בחר צד אחד או יותר</div>
+      <button class="btn btn-purple" onclick="exportNamesForPrint()">ייצא לאקסל להדפסה ←</button>
+    </div>
+
     <div class="export-card" id="exportCard" style="display:none;">
       <div class="export-title">📥 ייצוא לאקסל</div>
       <div class="export-sub">הורד את הרשימה שלך כקובץ אקסל</div>
@@ -514,6 +546,10 @@
     "ברכה":  { code: "2184", key: "bracha",   admin: false },
   };
 
+  // רשימת הצדדים לבחירה בהדפסה — נגזרת מ-USERS
+  const SIDES = Object.entries(USERS).map(([name, u]) => ({ key: u.key, name }));
+  const CAT_ORDER = ['משפחה', 'חברים', 'עבודה', 'שכנים', 'אחר'];
+
   let currentUser = null;
   let currentKey  = null;
   let isAdmin     = false;
@@ -522,6 +558,7 @@
   let allGuestsGlobal = {};
   let editingId   = null;
   let editingCat  = null;
+  let selectedSides = new Set();
 
   // ===== LOGIN =====
   function doLogin() {
@@ -547,11 +584,13 @@
     showPage('page-main');
     loadGuests();
     updateAdminUI();
+    renderSideChips();
   }
 
   function doLogout() {
     currentUser = null; currentKey = null;
     guests = {}; isAdmin = false; selectedCat = null;
+    selectedSides.clear();
     document.getElementById('loginName').value = '';
     document.getElementById('loginCode').value = '';
     showPage('page-login');
@@ -595,6 +634,7 @@
     const allRef = window._ref(window._db, 'guests');
     window._onValue(allRef, (snap) => {
       allGuestsGlobal = snap.val() || {};
+      renderSideChips();
     });
   }
 
@@ -845,6 +885,122 @@
     showToast(`📥 הורדו ${rows.length - 1} מוזמנים!`);
   }
   window.exportAllExcel = exportAllExcel;
+
+  // ===== הדפסת רשימת שמות לפי צדדים =====
+  // פתוח לכל המשתמשים. בוחרים צד אחד או יותר, ומקבלים אקסל עם שמות בלבד,
+  // מקובצים לפי קטגוריה, 3 שמות בכל שורה — כ-150 שמות בדף A4.
+
+  function countSide(key) {
+    const list = allGuestsGlobal[key] || {};
+    return Object.values(list).filter(g => g && g.name && g.name.trim()).length;
+  }
+
+  function renderSideChips() {
+    const grid = document.getElementById('sideGrid');
+    if (!grid) return;
+    grid.innerHTML = SIDES.map(s => `
+      <button class="cat-btn ${selectedSides.has(s.key) ? 'selected' : ''}"
+        onclick="toggleSide('${s.key}')">
+        ${s.name} <span class="side-count">(${countSide(s.key)})</span>
+      </button>`).join('');
+    updatePrintSummary();
+  }
+
+  function toggleSide(key) {
+    if (selectedSides.has(key)) selectedSides.delete(key);
+    else selectedSides.add(key);
+    renderSideChips();
+  }
+  window.toggleSide = toggleSide;
+
+  function selectAllSides() {
+    SIDES.forEach(s => selectedSides.add(s.key));
+    renderSideChips();
+  }
+  window.selectAllSides = selectAllSides;
+
+  function clearSides() {
+    selectedSides.clear();
+    renderSideChips();
+  }
+  window.clearSides = clearSides;
+
+  function collectSelectedGuests() {
+    const out = [];
+    for (const key of selectedSides) {
+      for (const g of Object.values(allGuestsGlobal[key] || {})) {
+        if (g && g.name && g.name.trim()) {
+          out.push({ name: g.name.trim(), category: g.category });
+        }
+      }
+    }
+    return out;
+  }
+
+  function updatePrintSummary() {
+    const el = document.getElementById('printSummary');
+    if (!el) return;
+    if (selectedSides.size === 0) {
+      el.textContent = 'בחר צד אחד או יותר';
+      return;
+    }
+    const n = collectSelectedGuests().length;
+    el.textContent = `נבחרו ${selectedSides.size} צדדים · ${n} שמות`;
+  }
+
+  function exportNamesForPrint() {
+    if (selectedSides.size === 0) { showToast('נא לבחור לפחות צד אחד', true); return; }
+    const list = collectSelectedGuests();
+    if (list.length === 0) { showToast('אין מוזמנים בצדדים שנבחרו', true); return; }
+
+    // קיבוץ לפי קטגוריה (קטגוריה לא מוכרת / ריקה ← "אחר")
+    const groups = {};
+    for (const g of list) {
+      const cat = CAT_ORDER.includes(g.category) ? g.category : 'אחר';
+      (groups[cat] = groups[cat] || []).push(g.name);
+    }
+
+    const sideNames = SIDES.filter(s => selectedSides.has(s.key)).map(s => s.name);
+    const d = new Date();
+    const dateStr = `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
+
+    const COLS   = 3;
+    const rows   = [];
+    const merges = [];
+    const mergeRow = (r) => merges.push({ s: { r, c: 0 }, e: { r, c: COLS - 1 } });
+
+    // כותרת
+    rows.push([`רשימת מוזמנים | ${sideNames.join(', ')}`, '', '']); mergeRow(0);
+    rows.push([`סה"כ ${list.length} שמות · הופק ${dateStr}`, '', '']); mergeRow(1);
+
+    // קבוצות — כותרת קבוצה בשורה משלה, ואז 3 שמות בכל שורה
+    for (const cat of CAT_ORDER) {
+      const names = groups[cat];
+      if (!names || names.length === 0) continue;
+      names.sort((a, b) => a.localeCompare(b, 'he'));
+
+      rows.push(['', '', '']);
+      const hr = rows.length;
+      rows.push([`■ ${cat} (${names.length})`, '', '']);
+      mergeRow(hr);
+
+      for (let i = 0; i < names.length; i += COLS) {
+        rows.push([names[i] || '', names[i + 1] || '', names[i + 2] || '']);
+      }
+    }
+
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws['!merges']  = merges;
+    ws['!cols']    = [{ wch: 28 }, { wch: 28 }, { wch: 28 }];
+    ws['!margins'] = { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 };
+
+    const wb = XLSX.utils.book_new();
+    wb.Workbook = { Views: [{ RTL: true }] };
+    XLSX.utils.book_append_sheet(wb, ws, 'להדפסה');
+    XLSX.writeFile(wb, `רשימת_שמות_${sideNames.join('_')}.xlsx`);
+    showToast(`🖨️ הורדו ${list.length} שמות!`);
+  }
+  window.exportNamesForPrint = exportNamesForPrint;
 
   // ===== גיבוי ושחזור =====
   // גיבוי = קובץ אקסל עם שני גיליונות: מוזמנים + אישורי הגעה.
